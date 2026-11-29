@@ -4,10 +4,10 @@
 
 use drover_proto::wire::Space;
 
-/// A folder written the same way on every platform: `/` separators, no trailing `/`, lower case on Windows.
+/// A folder written the same way on every platform: `/` separators, no trailing `/`, lower case where paths ignore case.
 fn norm(path: &str) -> String {
     let p = path.replace('\\', "/").trim_end_matches('/').to_string();
-    if cfg!(windows) { p.to_lowercase() } else { p }
+    if crate::platform::CASE_INSENSITIVE_PATHS { p.to_lowercase() } else { p }
 }
 
 /// The repository folder a task worktree folder belongs to: `<dir>/<repo>-wt/<task>` -> `<dir>/<repo>`.

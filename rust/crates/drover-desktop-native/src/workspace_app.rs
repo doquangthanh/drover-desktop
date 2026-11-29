@@ -216,7 +216,9 @@ impl DroverApp {
         cx.subscribe(&settings_editor, |app, _, ev, cx| {
             if let crate::views::text_input::InputEvent::Submit = ev { app.save_setting_file(cx); }
         }).detach();
-        let family = std::env::var("DROVER_NATIVE_FONT").unwrap_or_else(|_| theme::DEFAULT_TERMINAL_FONT.into());
+        // Terminal font while neither this device nor the daemon names one: the bundled JetBrains Mono, so the
+        // terminal looks the same on every OS (Consolas / monospace differed in width and height).
+        let family = std::env::var("DROVER_NATIVE_FONT").unwrap_or_else(|_| crate::font_fallback::BUNDLED_MONO.into());
         DroverApp { client, store: Store::default(), screens: Arc::default(), space: None, tab: None, connected: false,
                     status: "connecting…".into(), term_font: TermFont::new(&family, 13.0), switched_at: Arc::default(), last_switch: None,
                     focused: None, term_focus: cx.focus_handle(), marked: None, cursor_bounds: Arc::default(),
@@ -558,6 +560,6 @@ impl Render for DroverApp {
             .child(topbar::status_bar(self, cx))
             .children(crate::toasts::overlay(self, cx))
             .children(overlay)
-            .children(if cfg!(target_os = "linux") { crate::window_controls::resize_edges(cx) } else { Vec::new() })
+            .children(if crate::platform::CLIENT_DECORATIONS { crate::window_controls::resize_edges(cx) } else { Vec::new() })
     }
 }

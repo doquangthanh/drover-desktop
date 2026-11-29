@@ -249,8 +249,7 @@ impl DroverApp {
 fn curl_text(url: &str) -> Result<String, String> {
     let mut cmd = std::process::Command::new("curl");
     cmd.args(["-sSLf", "--max-time", "15", "-A", "drover", url]);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    crate::platform::hide_console(&mut cmd);
     let out = cmd.output().map_err(|e| format!("could not run curl: {e}"))?;
     if !out.status.success() {
         return Err(format!("{}", String::from_utf8_lossy(&out.stderr).trim()).chars().take(200).collect::<String>().replace("curl: ", ""));
@@ -260,7 +259,7 @@ fn curl_text(url: &str) -> Result<String, String> {
 
 /// Open `url` in the default browser (links in terminals, web-only views).
 pub fn open_in_browser(url: &str) {
-    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let opener = crate::platform::URL_OPENER;
     if let Err(e) = std::process::Command::new(opener).arg(url).spawn() {
         eprintln!("drover: cannot open the browser ({opener}): {e}");
     }
