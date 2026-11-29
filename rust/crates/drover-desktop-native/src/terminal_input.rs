@@ -129,7 +129,7 @@ impl DroverApp {
         // A notch of the wheel is `scroll_lines` lines (3, like Herdr). Windows already multiplies a notch by the
         // system's "lines per notch" (3 by default) before it gets here, so only other systems scale it.
         let lines = match ev.delta {
-            ScrollDelta::Lines(p) => p.y * self.ui.scroll_lines / SYSTEM_NOTCH_LINES,
+            ScrollDelta::Lines(p) => p.y * self.ui.scroll_lines / crate::platform::SCROLL_LINES_PER_NOTCH,
             ScrollDelta::Pixels(p) => f32::from(p.y) / self.term_font.line_height,
         };
         // What is left of a line is kept for the next event, so small touchpad moves add up instead of being lost.
@@ -199,8 +199,6 @@ impl EntityInputHandler for DroverApp {
     }
 }
 
-/// Lines per notch the system has already applied to the event (Windows: its "wheel scroll lines" setting, 3 by default).
-const SYSTEM_NOTCH_LINES: f32 = if cfg!(windows) { 3.0 } else { 1.0 };
 
 /// The whole lines in `rest + lines` (towards zero), and what is left over.
 fn whole_lines(rest: f32, lines: f32) -> (i32, f32) {

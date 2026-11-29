@@ -24,7 +24,7 @@ static CURRENT: AtomicU8 = AtomicU8::new(0);
 
 /// A theme id from tokens.json ("dark", "dracula", ...) or "auto" (asks the desktop). Unknown names keep the current theme.
 pub fn set_theme(name: &str) {
-    let id = if name == "auto" { if system_prefers_dark() { "dark" } else { "light" } } else { name };
+    let id = if name == "auto" { if crate::platform::prefers_dark() { "dark" } else { "light" } } else { name };
     if let Some(i) = ALL.iter().position(|t| t.id == id) {
         CURRENT.store(i as u8, Ordering::Relaxed);
     }
@@ -33,12 +33,6 @@ pub fn set_theme(name: &str) {
 pub fn current() -> &'static ThemeDef { &ALL[(CURRENT.load(Ordering::Relaxed) as usize).min(ALL.len() - 1)] }
 
 pub fn is_light() -> bool { current().light }
-
-fn system_prefers_dark() -> bool {
-    if !cfg!(target_os = "linux") { return true; }
-    std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "color-scheme"]).output().ok()
-        .map(|o| !String::from_utf8_lossy(&o.stdout).contains("default")).unwrap_or(true)
-}
 
 pub fn p() -> &'static Palette { current().palette }
 
@@ -78,10 +72,6 @@ pub fn tint(color: u32, alpha: f32) -> Rgba {
 }
 
 pub const UI_FONT: &str = "Geist";
-/// Terminal font while the daemon knows none: what the web UI's `ui-monospace, monospace` gives on each OS.
-/// "monospace" is a fontconfig alias, unknown to DirectWrite / Core Text.
-pub const DEFAULT_TERMINAL_FONT: &str =
-    if cfg!(windows) { "Consolas" } else if cfg!(target_os = "macos") { "Menlo" } else { "monospace" };
 pub const AVATAR: [u32; 8] = [0x24877b, 0xb9602f, 0x4e7fe0, 0x7a5fd6, 0x2f8a4a, 0xb2456b, 0x8a7a2b, 0x3d7f99];
 
 /// Agent badge: letter, background, foreground (`kind-icon.tsx`).

@@ -96,7 +96,7 @@ pub fn sidebar(app: &DroverApp, cx: &mut Context<DroverApp>) -> Div {
         .child(img(logo).size(px(22.)).flex_none())
         // The brand row also moves the window when the system title bar is hidden (topbar.rs).
         .child(div().flex_1().h_full().flex().items_center().font_weight(FontWeight::SEMIBOLD).text_size(px(13.5)).child("Drover")
-            .when(crate::topbar::CUSTOM_TITLEBAR, |d| d.window_control_area(gpui::WindowControlArea::Drag)))
+            .when(crate::platform::CUSTOM_TITLEBAR, |d| d.window_control_area(gpui::WindowControlArea::Drag)))
         .child(ibtn("search").on_mouse_down(MouseButton::Left, cx.listener(|app, _, _, _| app.open_web(""))))
         .child(ibtn("sidebar").on_mouse_down(MouseButton::Left, cx.listener(|app, _, _, cx| { app.sidebar_open = false; cx.notify(); })));
 

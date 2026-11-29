@@ -112,8 +112,7 @@ fn tail(s: &str, n: usize) -> String {
 pub fn run(argv: &[String], dir: &Path, env: &[(String, String)]) -> Result<String, String> {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).current_dir(dir).envs(env.iter().cloned()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    crate::platform::hide_console(&mut cmd);
     let out = cmd.output().map_err(|e| format!("could not start {}: {e}", argv[0]))?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
     if out.status.success() {

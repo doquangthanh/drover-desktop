@@ -54,7 +54,7 @@ pub fn tab_bar(app: &DroverApp, maximized: bool, cx: &mut Context<DroverApp>) ->
     }
     // Built before `toggle`, which keeps `cx` borrowed.
     let spacer = div().flex_1().h_full().when(CUSTOM_TITLEBAR, |d| d.window_control_area(WindowControlArea::Drag))
-        .when(cfg!(target_os = "linux"), |d| d.on_mouse_down(MouseButton::Left, cx.listener(|_, ev: &gpui::MouseDownEvent, w, _| {
+        .when(crate::platform::CLIENT_DECORATIONS, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|_, ev: &gpui::MouseDownEvent, w, _| {
             if ev.click_count >= 2 { w.zoom_window() } else { w.start_window_move() }
         })));
     let controls = CUSTOM_TITLEBAR.then(|| window_controls(maximized, cx));
@@ -73,16 +73,15 @@ pub fn tab_bar(app: &DroverApp, maximized: bool, cx: &mut Context<DroverApp>) ->
         .children(controls)
 }
 
-/// On Windows the white system title bar is hidden (main.rs) and the window is moved, maximized and closed from the
-/// app's own top bar, as Herdr does. Linux does the same with client-side decorations (main.rs, window_controls.rs).
-/// macOS keeps the system title bar.
-pub const CUSTOM_TITLEBAR: bool = cfg!(any(windows, target_os = "linux"));
+// Where the system title bar is hidden (platform/), the window is moved, maximized and closed from the app's own
+// top bar, as Herdr does. macOS keeps the system title bar.
+use crate::platform::CUSTOM_TITLEBAR;
 
 /// Minimize, maximize / restore and close at the right end of the tab bar. Windows handles their clicks itself
 /// through `window_control_area`, as on its own title bar (snap layouts on hovering maximize included). gpui ignores
 /// `window_control_area` on Linux, so there the cells act on the click themselves.
 fn window_controls(maximized: bool, cx: &mut Context<DroverApp>) -> Div {
-    let linux = cfg!(target_os = "linux");
+    let linux = crate::platform::CLIENT_DECORATIONS;
     let cell = |area| div().w(px(46.)).h_full().flex().items_center().justify_center().window_control_area(area);
     let min = cx.listener(|_, _, w: &mut gpui::Window, _| w.minimize_window());
     let max = cx.listener(|_, _, w: &mut gpui::Window, _| w.zoom_window());
