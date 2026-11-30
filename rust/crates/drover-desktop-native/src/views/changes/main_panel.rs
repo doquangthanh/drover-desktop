@@ -59,7 +59,7 @@ pub fn panel(app: &DroverApp, current: Option<&Worktree>, base: &str, file: Opti
             app.open_picker_with(crate::picker::Kind::TaskWorktree, ("Task name", String::new()), None, window, cx);
         })))
         .child(ui::button("Commit…", Kind::Plain).on_mouse_down(MouseButton::Left, cx.listener(|app, _, window, cx| {
-            app.open_picker_with(crate::picker::Kind::Commit, ("Commit message", String::new()), None, window, cx);
+            app.open_git_ai(super::git_ai::DialogKind::Commit, window, cx);
         })));
     if !branch.is_empty() && branch != base {
         let (p, b) = (path.clone(), base.to_string());
@@ -68,9 +68,8 @@ pub fn panel(app: &DroverApp, current: Option<&Worktree>, base: &str, file: Opti
             cx.notify();
         })));
     }
-    head = head.child(ui::button("Push & open PR", Kind::Primary).on_mouse_down(MouseButton::Left, cx.listener(|app, _, _, cx| {
-        app.changes_push_pr(cx);
-        cx.notify();
+    head = head.child(ui::button("Push & open PR", Kind::Primary).on_mouse_down(MouseButton::Left, cx.listener(|app, _, window, cx| {
+        app.open_git_ai(super::git_ai::DialogKind::Pr, window, cx);
     })));
     let output = app.changes.output.clone().map(|(text, error)| {
         div().flex_none().flex().items_start().gap(px(8.)).px(px(12.)).py(px(8.)).border_b_1().border_color(theme::border())
@@ -120,6 +119,6 @@ pub fn panel(app: &DroverApp, current: Option<&Worktree>, base: &str, file: Opti
     };
     let diff = div().flex().flex_col().flex_1().min_w_0().min_h_0().child(diff);
     div().flex().flex_col().flex_1().min_h_0().min_w_0().child(head).children(output)
-        .children(super::review_view::checks_strip(app, cx)).children(super::review_view::review_bar(app, cx))
+        .children(super::review_view::checks_strip(app, cx)).children(super::pr_feedback::strip(app, cx)).children(super::review_view::review_bar(app, cx))
         .child(div().flex().flex_row().flex_1().min_h_0().child(files).child(diff))
 }

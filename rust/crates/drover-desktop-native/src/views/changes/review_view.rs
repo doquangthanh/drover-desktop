@@ -41,6 +41,17 @@ pub fn checks_strip(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div>
         app.review_call(method, json!({}), cx);
         cx.notify();
     })));
+    // A failed check that is open can be sent to an agent with the end of its output.
+    let failed = app.changes.review.check_open.as_ref().and_then(|n| results.iter().find(|r| r["name"].as_str() == Some(n)))
+        .filter(|r| matches!(r["status"].as_str(), Some("failed" | "error" | "timeout"))).map(|r| {
+            let command: Vec<String> = r["command"].as_array().map(|c| c.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let name = r["name"].as_str().unwrap_or("").to_string();
+            (super::pr_feedback::format_check_failure(&name, &command, r["output"].as_str().unwrap_or("")), name)
+        });
+    let send = failed.map(|(text, name)| ui::button("Send to agent", Kind::Plain).on_mouse_down(MouseButton::Left, cx.listener(move |app, _, _, cx| {
+        app.send_text_to_agent(&text, &name);
+        cx.notify();
+    })));
     let output = app.changes.review.check_open.as_ref().and_then(|n| results.iter().find(|r| r["name"].as_str() == Some(n)))
         .and_then(|r| r["output"].as_str()).filter(|o| !o.is_empty()).map(|o| {
             let tail: String = o.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
@@ -48,7 +59,7 @@ pub fn checks_strip(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div>
                 .font_family(app.code_family.clone()).text_size(px(11.5)).text_color(rgb(fg())).whitespace_normal().child(tail)
         });
     Some(div().flex_none().flex().flex_col().gap(px(6.)).px(px(12.)).py(px(7.)).border_b_1().border_color(theme::border()).text_size(px(12.))
-        .child(row).children(output))
+        .child(row).children(send).children(output))
 }
 
 pub fn review_bar(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div> {

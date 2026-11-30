@@ -68,6 +68,7 @@ pub struct DroverApp {
     pub agents: crate::views::agents::AgentsState,
     pub changes: crate::views::changes::ChangesState,
     pub changes_in: crate::views::changes::ChangesInputs,
+    pub orch: crate::orch::OrchState,
     pub files: crate::views::files::FilesState,
     /// The Files state of the folders left (by scope key), so coming back to an agent's worktree shows it at once.
     pub files_cache: std::collections::HashMap<String, crate::views::files::FilesState>,
@@ -227,7 +228,7 @@ impl DroverApp {
                     settings: Default::default(), machines_form, rules: Default::default(), whats_new: Default::default(), feedback,
                     code_family: crate::font_fallback::BUNDLED_MONO.into(), panels: HashMap::new(),
                     panel_width: 440., sidebar_width: crate::theme_data::layout::SIDEBAR_WIDTH, drag: None, split_bounds: Arc::default(),
-                    chord: false, show_shortcuts: false, broadcast: None, new_agent: None, chat: Default::default(), stopped: vec![], folder_picker: None, picker: None, peek: None, want_term_focus: true, area: Area::Pane, menu: None, copy_mode: None, keymap: Default::default(), keymap_loaded: false, ui: Default::default(), window_title: String::new(), wheel_rest: 0.0, graphics: Default::default(), cell_size: (8., 17.), plugins: vec![],
+                    chord: false, show_shortcuts: false, broadcast: None, new_agent: None, chat: Default::default(), orch: Default::default(), stopped: vec![], folder_picker: None, picker: None, peek: None, want_term_focus: true, area: Area::Pane, menu: None, copy_mode: None, keymap: Default::default(), keymap_loaded: false, ui: Default::default(), window_title: String::new(), wheel_rest: 0.0, graphics: Default::default(), cell_size: (8., 17.), plugins: vec![],
                     toasts: Default::default(), fired: Default::default(), inbox_machine: String::new(), window_active: true, settled: Default::default(), folds: Default::default(), sidebar_scroll: [gpui::ScrollHandle::new(), gpui::ScrollHandle::new()], base_size: 13.0, font_own: crate::font_prefs::load_from(&crate::font_prefs::path()), mouse_reporting: None, mouse_last: None, mouse_click: None, copied_out: None, relaunch: false, daemon_font: (String::new(), 0.0), font_form, settings_editor, theme_choice: "dark".into(), daemon_theme: String::new(), zoom: 0.0 }
     }
 
@@ -252,6 +253,8 @@ impl DroverApp {
                     self.toast_for_event(&name, &data);
                     self.store.apply(&name, &data);
                     self.chat.apply_event(&name, &data);
+                    self.orch.apply_event(&name, &data);
+                    if name == "chat" { self.follow_agent_file(&data); }
                     if matches!(name.as_str(), "state" | "resync")
                         && let Some(list) = crate::stopped::parse(&data)
                     {
@@ -482,10 +485,12 @@ impl Render for DroverApp {
             View::Agents => crate::views::agents::refresh(self),
             View::Settings => crate::views::settings::refresh(self, cx),
             View::WhatsNew => crate::views::whats_new::refresh(self),
+            View::Runs => self.orch_refresh(),
             _ => {}
         }
         crate::views::panel::refresh(self, cx);
         crate::views::files::docs::sync(self, window, cx);
+        crate::views::changes::git_ai::sync(self, cx);
         // The tab bar stays outside the focus-tracking area: a click there would focus it and mark the press as handled,
         // and Windows then ignores it on the window buttons (minimize / maximize / close) and the drag area (topbar.rs).
         let main = div()
@@ -529,6 +534,8 @@ impl Render for DroverApp {
         }
         let view_size = window.viewport_size();
         let overlay = crate::dialogs::confirm_overlay(self, cx).or_else(|| crate::picker::overlay(self, cx))
+            .or_else(|| crate::views::changes::git_ai::overlay(self, cx))
+            .or_else(|| crate::orch::new_run::overlay(self, cx))
             .or_else(|| crate::context_menu::overlay(self, view_size, cx))
             .or_else(|| crate::peek::overlay(self, view_size, cx))
             .or_else(|| crate::new_agent::overlay(self, cx))
