@@ -1452,7 +1452,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "drover-core"
 version = "0.2.2"
-source = "git+https://github.com/doquangthanh/drover-core?tag=v0.2.25#0db0fbb7c252e846eeeef083a97fb255fa00d728"
+source = "git+https://github.com/doquangthanh/drover-core?tag=v0.2.26#7e1c37294ca2b057f08172f89414f7746f7395f2"
 dependencies = [
  "alacritty_terminal",
  "portable-pty",
@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "drover-desktop-native"
-version = "0.2.25"
+version = "0.2.26"
 dependencies = [
  "alacritty_terminal",
  "base64",
@@ -1482,7 +1482,7 @@ dependencies = [
 [[package]]
 name = "drover-proto"
 version = "0.2.2"
-source = "git+https://github.com/doquangthanh/drover-core?tag=v0.2.25#0db0fbb7c252e846eeeef083a97fb255fa00d728"
+source = "git+https://github.com/doquangthanh/drover-core?tag=v0.2.26#7e1c37294ca2b057f08172f89414f7746f7395f2"
 dependencies = [
  "dirs 7.0.0",
  "drover-core",
