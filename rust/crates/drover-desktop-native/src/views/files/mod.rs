@@ -6,6 +6,7 @@
 mod content;
 pub mod dock;
 pub mod docs;
+pub mod follow_agent;
 mod tree;
 
 

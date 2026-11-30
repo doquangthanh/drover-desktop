@@ -3,7 +3,9 @@
 //! new, remove, prune). Data is fetched again when the scope, the dirty count, the worktree, the base, the file or an
 //! action (`reload`) changes.
 
+pub mod git_ai;
 mod main_panel;
+mod pr_feedback;
 mod review;
 mod review_view;
 mod worktrees;
@@ -37,6 +39,10 @@ pub struct ChangesState {
     pub output: Option<(String, bool)>,
     /// Review loop and checks of the shown worktree (review.rs).
     pub review: review::ReviewState,
+    /// The commit / PR dialog while it is open (git_ai.rs).
+    pub git_ai: Option<git_ai::GitAiDialog>,
+    /// What the branch's pull request still needs, read on request (pr_feedback.rs).
+    pub pr: pr_feedback::PrState,
     pub reload: u64,
     keys: [String; 3],
 }
@@ -150,17 +156,11 @@ impl DroverApp {
         self.rpc_reply(method, params, move |app, r| app.changes_done(label, r));
     }
 
-    pub fn changes_commit(&mut self, message: String, cx: &mut Context<Self>) {
-        let (Some(path), _, _) = shown(self, cx) else { return };
-        if !message.is_empty() {
-            self.changes_run("Commit…", "git.commit", json!({"path": path, "message": message}));
-        }
-        cx.notify();
-    }
-
-    pub fn changes_push_pr(&mut self, cx: &mut Context<Self>) {
-        let (Some(path), _, _) = shown(self, cx) else { return };
-        let pr = with_machine(self, json!({"path": path}));
+    /// Push the branch, then open the PR; `extra` is the title and body when the user wrote or drafted them.
+    pub fn changes_push_pr(&mut self, path: &str, extra: Value) {
+        let mut params = json!({"path": path});
+        if let (Some(p), Some(e)) = (params.as_object_mut(), extra.as_object()) { p.extend(e.clone()); }
+        let pr = with_machine(self, params);
         self.rpc_reply("git.push", with_machine(self, json!({"path": path})), move |app, r| match r {
             Ok(_) => app.rpc_reply("git.pr", pr, |app, r| app.changes_done("Push & open PR", r)),
             Err(e) => app.changes_done("Push", Err(e)),

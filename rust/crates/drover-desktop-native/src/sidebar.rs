@@ -178,6 +178,8 @@ pub fn sidebar(app: &DroverApp, cx: &mut Context<DroverApp>) -> Div {
         .child(foot_row(View::Inbox).when(blocked > 0, |d| d.child(div().text_size(px(11.)).text_color(rgb(crate::theme::blocked())).child(blocked.to_string())))
             .on_mouse_down(MouseButton::Left, show(View::Inbox)))
         .child(foot_row(View::Chat).on_mouse_down(MouseButton::Left, cx.listener(|app, _, window, cx| app.open_chat_view(window, cx))))
+        .child(foot_row(View::Runs).when(crate::orch::needs_count(app) > 0, |d| d.child(div().text_size(px(11.)).text_color(rgb(crate::theme::blocked())).child(crate::orch::needs_count(app).to_string())))
+            .on_mouse_down(MouseButton::Left, show(View::Runs)))
         .child(foot_row(View::Machines).on_mouse_down(MouseButton::Left, show(View::Machines)))
         .child(foot_row(View::Settings).on_mouse_down(MouseButton::Left, show(View::Settings)));
 

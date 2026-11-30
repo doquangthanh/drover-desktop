@@ -28,8 +28,7 @@ pub enum Kind {
     NewWorktree,
     /// A new file in the Files panel (views/files).
     NewFile,
-    /// Changes: the commit message, and the name of a new task worktree (views/changes).
-    Commit,
+    /// Changes: the name of a new task worktree (views/changes).
     TaskWorktree,
     /// Find in the open file (views/files).
     FileFind,
@@ -42,10 +41,10 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     NewTab, CloseTab, NextTab, PrevTab, SplitRight, SplitDown, ClosePane, Zoom, Sidebar,
-    NewAgent, Agents, Files, Changes, Inbox, Machines, Settings, NextBlocked, NextDone, Shortcuts, Palette, ReloadConfig, PluginsReload, PluginsFolder, PluginInstall, Jump, Rename, RenameSpace, RenameTab, CopyMode, ClearPane, Find, SettleTab, UnsettleTabs, ZoomIn, ZoomOut, ZoomReset, SelectAll, AppZoomIn, AppZoomOut, AppZoomReset, WhatsNew, Feedback, Peek, WideEditor, SendSelection, Quickfix, Broadcast, OpenFolder, Chats, NewChat,
+    NewAgent, Agents, Files, Changes, Inbox, Machines, Settings, NextBlocked, NextDone, Shortcuts, Palette, ReloadConfig, PluginsReload, PluginsFolder, PluginInstall, Jump, Rename, RenameSpace, RenameTab, CopyMode, ClearPane, Find, SettleTab, UnsettleTabs, ZoomIn, ZoomOut, ZoomReset, SelectAll, AppZoomIn, AppZoomOut, AppZoomReset, WhatsNew, Feedback, Peek, WideEditor, SendSelection, Quickfix, Broadcast, OpenFolder, Chats, NewChat, Runs,
 }
 
-const COMMANDS: [(&str, &str, Cmd); 49] = [
+const COMMANDS: [(&str, &str, Cmd); 50] = [
     ("New tab", "Ctrl+N", Cmd::NewTab), ("Close tab", "Ctrl+W", Cmd::CloseTab), ("Next tab", "Ctrl+Tab", Cmd::NextTab),
     ("Previous tab", "Ctrl+Shift+Tab", Cmd::PrevTab), ("Split right", "Ctrl+\\", Cmd::SplitRight),
     ("Split down", "Ctrl+K Ctrl+\\", Cmd::SplitDown), ("Close pane", "Ctrl+K W", Cmd::ClosePane), ("Zoom pane", "Ctrl+K Ctrl+M", Cmd::Zoom),
@@ -68,6 +67,7 @@ const COMMANDS: [(&str, &str, Cmd); 49] = [
     ("Check errors: jump to file:line from failed checks", "", Cmd::Quickfix),
     ("Send to several agents", "", Cmd::Broadcast), ("Open a folder as a new space…", "", Cmd::OpenFolder),
     ("New agent…", "", Cmd::NewAgent), ("Chats", "", Cmd::Chats), ("New chat in this folder", "", Cmd::NewChat),
+    ("Runs: tasks done by worker agents (experimental)", "", Cmd::Runs),
 ];
 
 /// The shortcut texts the palette shows (for tests that check a key is real).
@@ -138,7 +138,7 @@ impl DroverApp {
                 ("New name", p.name.clone())
             }
             Kind::RenameSpace | Kind::RenameTab => return self.rename_picked(window, cx),
-            Kind::RenameMachine | Kind::RenameChat | Kind::NewFile | Kind::Commit | Kind::TaskWorktree | Kind::FileFind | Kind::GotoLine => return,
+            Kind::RenameMachine | Kind::RenameChat | Kind::NewFile | Kind::TaskWorktree | Kind::FileFind | Kind::GotoLine => return,
             Kind::InstallPlugin => return self.open_plugin_install(window, cx),
             Kind::NewWorktree => ("Task name: a new branch dr/<task> in its own folder", String::new()),
             Kind::Quickfix => ("Filter the check errors…", String::new()),
@@ -227,7 +227,7 @@ impl DroverApp {
                 let at = f.line.map(|l| format!("{}:{l}", f.path)).unwrap_or_else(|| f.path.clone());
                 (Row::Fix(f.clone()), at, format!("{} · {}", f.step, f.text.chars().take(60).collect::<String>()), vec![])
             }).collect(),
-            Kind::Rename | Kind::RenameSpace | Kind::RenameTab | Kind::RenameMachine | Kind::RenameChat | Kind::InstallPlugin | Kind::NewWorktree | Kind::NewFile | Kind::Commit | Kind::TaskWorktree | Kind::FileFind | Kind::GotoLine | Kind::Find => vec![],
+            Kind::Rename | Kind::RenameSpace | Kind::RenameTab | Kind::RenameMachine | Kind::RenameChat | Kind::InstallPlugin | Kind::NewWorktree | Kind::NewFile | Kind::TaskWorktree | Kind::FileFind | Kind::GotoLine | Kind::Find => vec![],
         }
     }
 
@@ -254,10 +254,10 @@ impl DroverApp {
                 self.close_picker(cx);
                 if !task.is_empty() { self.start_in_space("", Some(&task), cx); }
             }
-            Kind::Commit | Kind::TaskWorktree => {
+            Kind::TaskWorktree => {
                 let text = self.picker.as_ref().map(|p| p.input.read(cx).text.trim().to_string()).unwrap_or_default();
                 self.close_picker(cx);
-                if kind == Kind::Commit { self.changes_commit(text, cx) } else { self.changes_new_worktree(text, cx) }
+                self.changes_new_worktree(text, cx);
             }
             Kind::NewFile => {
                 let path = self.picker.as_ref().map(|p| p.input.read(cx).text.trim().trim_start_matches('/').to_string()).unwrap_or_default();
@@ -339,6 +339,7 @@ impl DroverApp {
             Cmd::Changes => self.toggle_panel(View::Changes, cx),
             Cmd::Inbox => self.set_view(View::Inbox, window, cx),
             Cmd::Machines => self.set_view(View::Machines, window, cx),
+            Cmd::Runs => self.set_view(View::Runs, window, cx),
             Cmd::Settings => self.set_view(View::Settings, window, cx),
             Cmd::WhatsNew => self.set_view(View::WhatsNew, window, cx),
             Cmd::Feedback => self.set_view(View::Feedback, window, cx),
@@ -408,7 +409,7 @@ impl DroverApp {
 
 pub fn overlay(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div> {
     let p = app.picker.as_ref()?;
-    let title = match p.kind { Kind::Jump => "Jump to", Kind::Peek => "Peek at",Kind::Commands => "Commands", Kind::Rename => "Rename agent", Kind::RenameSpace => "Rename space", Kind::RenameTab => "Rename tab", Kind::RenameMachine => "Rename machine", Kind::RenameChat => "Rename chat", Kind::InstallPlugin => "Install a plugin", Kind::NewWorktree => "New worktree", Kind::NewFile => "New file", Kind::Commit => "Commit", Kind::TaskWorktree => "New task worktree", Kind::FileFind => "Find in file", Kind::GotoLine => "Go to line", Kind::Find => "Find in terminal", Kind::Quickfix => "Check errors" };
+    let title = match p.kind { Kind::Jump => "Jump to", Kind::Peek => "Peek at",Kind::Commands => "Commands", Kind::Rename => "Rename agent", Kind::RenameSpace => "Rename space", Kind::RenameTab => "Rename tab", Kind::RenameMachine => "Rename machine", Kind::RenameChat => "Rename chat", Kind::InstallPlugin => "Install a plugin", Kind::NewWorktree => "New worktree", Kind::NewFile => "New file", Kind::TaskWorktree => "New task worktree", Kind::FileFind => "Find in file", Kind::GotoLine => "Go to line", Kind::Find => "Find in terminal", Kind::Quickfix => "Check errors" };
     let mut list = div().flex().flex_col().gap(px(1.)).max_h(px(420.)).overflow_hidden();
     // Keep the picked row on screen: 14 rows are drawn, from where the selection needs them.
     let first = p.selected.saturating_sub(13);

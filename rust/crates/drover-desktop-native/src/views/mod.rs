@@ -37,6 +37,7 @@ pub enum View {
     WhatsNew,
     Feedback,
     Chat,
+    Runs,
 }
 
 impl View {
@@ -52,6 +53,7 @@ impl View {
             View::WhatsNew => "What's new",
             View::Feedback => "Feedback",
             View::Chat => "Chats",
+            View::Runs => "Runs",
         }
     }
 
@@ -67,6 +69,7 @@ impl View {
             View::WhatsNew => "info",
             View::Feedback => "more",
             View::Chat => "chat",
+            View::Runs => "check",
         }
     }
 
@@ -85,6 +88,7 @@ impl View {
             View::Inbox => "inbox",
             View::Settings => "settings",
             View::Machines => "machines",
+            View::Runs => "runs",
             View::WhatsNew | View::Feedback | View::Chat => "",
         }
     }
@@ -122,6 +126,7 @@ pub fn body(app: &DroverApp, cx: &mut Context<DroverApp>) -> Div {
         View::WhatsNew => whats_new::body(app, cx),
         View::Feedback => feedback::body(app, cx),
         View::Chat => crate::chat::view::body(app, cx),
+        View::Runs => crate::orch::view::body(app, cx),
         _ => ui::note(format!("{} is not drawn here yet.", view.title()), false),
     };
     div().flex().flex_col().flex_1().min_h_0().min_w_0().child(head).child(content)
