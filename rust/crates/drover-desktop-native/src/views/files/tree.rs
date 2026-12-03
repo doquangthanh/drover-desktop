@@ -22,7 +22,7 @@ fn badge(s: &str) -> Div {
 fn row(app: &DroverApp, e: &Entry, depth: usize, label: String, status: Option<String>, dot: bool, cx: &mut Context<DroverApp>) -> Div {
     let open = e.dir && app.files.open.contains(&e.path);
     let on = !e.dir && app.files.file.as_deref() == Some(e.path.as_str());
-    let (path, dir) = (e.path.clone(), e.dir);
+    let (path, dir, menu_path) = (e.path.clone(), e.dir, e.path.clone());
     let dirty = !e.dir && app.docs.open.get(&super::docs::key(&app.files.space, &e.path)).is_some_and(|d| d.editor.read(cx).dirty());
     ui::row(on).h(px(28.)).pl(px(8. + depth as f32 * 14.)).text_size(px(12.5))
         .child(div().w(px(10.)).flex_none().text_color(rgb(dim())).child(if e.dir { if open { "▾" } else { "▸" } } else { "" }))
@@ -32,6 +32,10 @@ fn row(app: &DroverApp, e: &Entry, depth: usize, label: String, status: Option<S
         .children(status.map(|s| badge(&s)))
         .when(dot, |d| d.child(div().size(px(5.)).rounded_full().bg(rgb(yellow()))))
         .on_mouse_down(MouseButton::Left, cx.listener(move |app, _, _, cx| app.files_pick(path.clone(), dir, cx)))
+        .when(!e.dir, |d| d.on_mouse_down(MouseButton::Right, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
+            let dir = crate::views::panel::scope(app).map(|s| s.cwd).unwrap_or_default();
+            app.doc_row_menu("file", &menu_path, &dir, "", ev, cx);
+        })))
 }
 
 fn tool(label: &'static str, on: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> Div {

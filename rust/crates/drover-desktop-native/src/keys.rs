@@ -10,13 +10,15 @@ use crate::views::View;
 use crate::workspace_app::DroverApp;
 
 /// Shown by Ctrl+K Ctrl+S (dialogs.rs).
-pub const SHORTCUTS: [(&str, &str); 34] = [
+pub const SHORTCUTS: [(&str, &str); 38] = [
     ("Ctrl+Shift+P · F1", "All commands"), ("Ctrl+P", "Jump to a terminal or agent"),
     ("Ctrl+K P · Alt+click an agent", "Peek at a terminal without leaving yours"), ("F2", "Rename what you picked: space, tab or agent"),
     ("Ctrl+F", "Find in the focused terminal"), ("Ctrl+K [", "Copy mode: hjkl move · v V select · y copy · Esc"),
     ("Ctrl+B", "Toggle sidebar"), ("Ctrl+,", "Settings"), ("Ctrl+K Ctrl+S", "Keyboard shortcuts"),
-    ("Ctrl+= · Ctrl+- · Ctrl+0", "Terminal text bigger · smaller · normal"), ("Ctrl+Alt+= · Ctrl+Alt+- · Ctrl+Alt+0", "Interface bigger · smaller · normal"), ("Ctrl+N · Ctrl+Shift+`", "New tab"), ("Ctrl+W", "Close tab"), ("Ctrl+Tab · Ctrl+PageDown", "Next tab"),
-    ("Ctrl+Shift+Tab · Ctrl+PageUp", "Previous tab"), ("Alt+1–9", "Go to tab 1–9"),
+    ("Ctrl+= · Ctrl+- · Ctrl+0", "Terminal text bigger · smaller · normal"), ("Ctrl+Alt+= · Ctrl+Alt+- · Ctrl+Alt+0", "Interface bigger · smaller · normal"), ("Ctrl+N · Ctrl+Shift+`", "New tab"), ("Ctrl+W", "Close tab"), ("Ctrl+Tab · Ctrl+PageDown", "Next tab (with tab groups, Ctrl+Tab is the previous recent tab)"),
+    ("Ctrl+Shift+Tab · Ctrl+PageUp", "Previous tab (with tab groups: across all groups)"),
+    ("Ctrl/Cmd+Shift+] · [", "Tab groups: next · previous tab, all kinds, across groups"), ("Ctrl/Cmd+Alt+] · [", "Tab groups: next · previous tab of the same kind"),
+    ("Ctrl+Tab (tab groups)", "Tab groups: previous recent tab"), ("/ (empty group)", "Tab groups: quick open an agent or file here"), ("Alt+1–9", "Go to tab 1–9"),
     ("Ctrl+\\ · Ctrl+Shift+5", "Split right"), ("Ctrl+K Ctrl+\\", "Split down"), ("Ctrl+K W", "Close pane"),
     ("Ctrl+1–9", "Focus pane 1–9"), ("Ctrl+K Ctrl+←↑↓→", "Focus pane by direction"), ("Ctrl+K ← →", "Swap with previous / next pane"),
     ("Ctrl+K Shift+←↑↓→", "Resize pane (Alt: bigger steps)"), ("Ctrl+K Ctrl+M", "Zoom pane"),
@@ -49,6 +51,18 @@ impl DroverApp {
         if m.control && !m.shift && !m.alt && key == "k" {
             self.chord = true;
             cx.notify();
+            return true;
+        }
+        // Tab groups (tab_nav.rs): chords that only exist while groups are on, so terminal programs keep them otherwise.
+        let primary = m.control || (cfg!(target_os = "macos") && m.platform);
+        if self.groups_on() && let Some(cmd) = crate::tab_nav::default_cmd(primary, m.alt, m.shift, key) {
+            self.run_cmd(cmd, window, cx);
+            return true;
+        }
+        if key == "/" && !m.control && !m.alt && !m.platform && self.view == View::Terminals && self.picker.is_none()
+            && self.term_focus.is_focused(window) && self.focused_group_empty()
+        {
+            self.open_quick_open(window, cx);
             return true;
         }
         let digit = key.parse::<usize>().ok().filter(|d| (1..=9).contains(d));
@@ -115,6 +129,7 @@ impl DroverApp {
     }
 
     pub fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        if self.groups_on() { return self.step_group_tab(by.signum() as i32, false, cx) }
         let Some(space) = self.space.clone() else { return };
         let tabs: Vec<String> = self.store.tabs_of(&space).map(|t| t.id.clone())
             .filter(|t| !self.settled.contains(t) || Some(t) == self.tab.as_ref()).collect();

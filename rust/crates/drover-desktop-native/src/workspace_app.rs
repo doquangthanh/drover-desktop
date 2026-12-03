@@ -90,6 +90,8 @@ pub struct DroverApp {
     pub sidebar_width: f32,
     pub drag: Option<crate::drag::Drag>,
     pub split_bounds: crate::drag::SplitBounds,
+    pub doc_cache: crate::doc_tabs::DocCache,
+    pub nav: crate::tab_nav::Nav,
     /// Ctrl+K was pressed: the next key finishes the chord (keys.rs).
     pub chord: bool,
     pub show_shortcuts: bool,
@@ -229,7 +231,7 @@ impl DroverApp {
                     files: Default::default(), files_cache: Default::default(), docs: crate::views::files::docs::Docs::new(), inbox_filter: Default::default(),
                     settings: Default::default(), machines_form, rules: Default::default(), whats_new: Default::default(), feedback,
                     code_family: crate::font_fallback::BUNDLED_MONO.into(), panels: HashMap::new(),
-                    panel_width: 440., sidebar_width: crate::theme_data::layout::SIDEBAR_WIDTH, drag: None, split_bounds: Arc::default(),
+                    panel_width: 440., sidebar_width: crate::theme_data::layout::SIDEBAR_WIDTH, drag: None, split_bounds: Arc::default(), doc_cache: Default::default(), nav: Default::default(),
                     chord: false, show_shortcuts: false, broadcast: None, new_agent: None, chat: Default::default(), orch: Default::default(), stopped: vec![], folder_picker: None, picker: None, peek: None, want_term_focus: true, area: Area::Pane, menu: None, copy_mode: None, keymap: Default::default(), keymap_loaded: false, ui: Default::default(), window_title: String::new(), wheel_rest: 0.0, graphics: Default::default(), cell_size: (8., 17.), plugins: vec![],
                     toasts: Default::default(), fired: Default::default(), inbox_machine: String::new(), window_active: true, settled: Default::default(), folds: Default::default(), sidebar_scroll: [gpui::ScrollHandle::new(), gpui::ScrollHandle::new()], base_size: 13.0, font_own: crate::font_prefs::load_from(&crate::font_prefs::path()), mouse_reporting: None, mouse_last: None, mouse_click: None, copied_out: None, relaunch: false, daemon_font: (String::new(), 0.0), font_form, settings_editor, theme_choice: "dark".into(), daemon_theme: String::new(), zoom: 0.0 }
     }
@@ -271,6 +273,8 @@ impl DroverApp {
         self.check_update_when_due();
         changed |= self.take_replies();
         changed |= crate::views::files::tick(self);
+        changed |= crate::doc_tabs::tick(self);
+        crate::tab_nav::observe(self);
         if let Some(id) = self.show_when_known.clone().filter(|id| self.store.pane(id).is_some()) {
             self.show_when_known = None;
             self.show_pane(&id);
@@ -401,8 +405,10 @@ impl DroverApp {
 
     /// Attach the shown tab's panes. Panes stay attached afterwards, so coming back is instant.
     fn attach_visible(&mut self) {
-        let Some(view) = self.tab.as_ref().and_then(|t| self.store.tab_view(t)) else { return };
-        let ids = drover_core::layout_tree::pane_ids(Some(&view));
+        // With tab groups every group's shown terminal tab is on screen.
+        let mut tabs = self.visible_group_tabs();
+        tabs.extend(self.tab.clone());
+        let ids: Vec<String> = tabs.iter().filter_map(|t| self.store.tab_view(t)).flat_map(|v| drover_core::layout_tree::pane_ids(Some(&v))).collect();
         let screens = self.screens.lock().unwrap();
         for id in ids.into_iter().filter(|id| !screens.contains_key(id)) {
             let _ = self.client.commands.send(Command::Attach(id));
@@ -438,6 +444,7 @@ impl DroverApp {
         self.want_term_focus = true;
         self.area = Area::Tab;
         self.settled.remove(&id); // showing a settled tab brings it back
+        self.group_follow_tab(&id);
         self.tab = Some(id);
         self.keep_selection_valid();
         cx.notify();
@@ -459,6 +466,7 @@ impl DroverApp {
             }
         }
         self.sizes.lock().unwrap().remove(&pane);
+        self.group_follow_pane(&pane);
         if self.focused.as_deref() != Some(pane.as_str()) {
             self.rpc("pane.focus", serde_json::json!({"pane": pane}));
         }
@@ -559,12 +567,14 @@ impl Render for DroverApp {
             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|app, _, _, cx| app.drag_end(cx)))
             .when(self.drag.is_some(), |d| match &self.drag {
                 Some(crate::drag::Drag::Split { dir: drover_proto::wire::Dir::Col, .. }) => d.cursor_row_resize(),
-                Some(crate::drag::Drag::Scroll { .. }) => d,
+                Some(crate::drag::Drag::Scroll { .. } | crate::drag::Drag::Tab { .. }) => d,
                 _ => d.cursor_col_resize(),
             })
             .child(div().flex().flex_row().flex_1().min_h_0()
                 .when(self.sidebar_open, |d| d.child(sidebar::sidebar(self, cx))).child(main))
             .child(topbar::status_bar(self, cx))
+            .children(crate::tab_drag::overlay(self))
+            .children(crate::tab_hover_card::overlay(self))
             .children(crate::toasts::overlay(self, cx))
             .children(overlay)
             .children(if crate::platform::CLIENT_DECORATIONS { crate::window_controls::resize_edges(cx) } else { Vec::new() })

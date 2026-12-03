@@ -56,6 +56,7 @@ impl DroverApp {
     }
 
     pub fn select_move(&mut self, pane: &str, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.drag, Some(crate::drag::Drag::Tab { .. })) { return } // a tab is being dragged over the terminal
         if self.mouse_motion(pane, ev.position, ev.pressed_button == Some(MouseButton::Left), ev.modifiers, window) { return }
         let Some((point, side)) = self.cell_at(pane, ev.position, window) else { return };
         if ev.pressed_button == Some(MouseButton::Left) && self.selecting.as_deref() == Some(pane) {

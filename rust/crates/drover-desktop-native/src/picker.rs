@@ -36,15 +36,19 @@ pub enum Kind {
     /// Check errors (quickfix.rs): file:line of failed checks; Enter opens the file there.
     Quickfix,
     Find,
+    /// "/" in an empty group (quick_open.rs); the picker's `target` is the group.
+    QuickOpen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     NewTab, CloseTab, NextTab, PrevTab, SplitRight, SplitDown, ClosePane, Zoom, Sidebar,
     NewAgent, Agents, Files, Changes, Inbox, Machines, Settings, NextBlocked, NextDone, Shortcuts, Palette, ReloadConfig, PluginsReload, PluginsFolder, PluginInstall, Jump, Rename, RenameSpace, RenameTab, CopyMode, ClearPane, Find, SettleTab, UnsettleTabs, ZoomIn, ZoomOut, ZoomReset, SelectAll, AppZoomIn, AppZoomOut, AppZoomReset, WhatsNew, Feedback, Peek, WideEditor, SendSelection, Quickfix, Broadcast, OpenFolder, Chats, NewChat, Runs,
+    /// Tab groups (tab_nav.rs): across groups in tree order, all kinds or the same kind; the previous recent tab.
+    NextTabAll, PrevTabAll, NextTabSame, PrevTabSame, RecentTab, QuickOpen, OpenBrowser,
 }
 
-const COMMANDS: [(&str, &str, Cmd); 50] = [
+const COMMANDS: [(&str, &str, Cmd); 57] = [
     ("New tab", "Ctrl+N", Cmd::NewTab), ("Close tab", "Ctrl+W", Cmd::CloseTab), ("Next tab", "Ctrl+Tab", Cmd::NextTab),
     ("Previous tab", "Ctrl+Shift+Tab", Cmd::PrevTab), ("Split right", "Ctrl+\\", Cmd::SplitRight),
     ("Split down", "Ctrl+K Ctrl+\\", Cmd::SplitDown), ("Close pane", "Ctrl+K W", Cmd::ClosePane), ("Zoom pane", "Ctrl+K Ctrl+M", Cmd::Zoom),
@@ -68,6 +72,10 @@ const COMMANDS: [(&str, &str, Cmd); 50] = [
     ("Send to several agents", "", Cmd::Broadcast), ("Open a folder as a new space…", "", Cmd::OpenFolder),
     ("New agent…", "", Cmd::NewAgent), ("Chats", "", Cmd::Chats), ("New chat in this folder", "", Cmd::NewChat),
     ("Runs: tasks done by worker agents (experimental)", "", Cmd::Runs),
+    ("Next tab, all kinds, across groups (tab groups)", "Ctrl+Shift+]", Cmd::NextTabAll), ("Previous tab, all kinds, across groups (tab groups)", "Ctrl+Shift+[", Cmd::PrevTabAll),
+    ("Next tab of the same kind (tab groups)", "Ctrl+Alt+]", Cmd::NextTabSame), ("Previous tab of the same kind (tab groups)", "Ctrl+Alt+[", Cmd::PrevTabSame),
+    ("Previous recent tab (tab groups)", "Ctrl+Tab in tab groups", Cmd::RecentTab), ("Quick open an agent or file in this group (tab groups)", "/ in an empty group", Cmd::QuickOpen),
+    ("Open browser tab (type a URL or localhost:PORT, tab groups)", "", Cmd::OpenBrowser),
 ];
 
 /// The shortcut texts the palette shows (for tests that check a key is real).
@@ -100,6 +108,8 @@ enum Row {
     Fix(crate::quickfix::FixItem),
     /// A scrollback match: the pane and the text searched for (Enter opens Find there).
     Hit(String, String),
+    /// Quick open: an agent, "New terminal" or a file.
+    Quick(crate::quick_open::Item),
 }
 
 impl DroverApp {
@@ -142,6 +152,7 @@ impl DroverApp {
             Kind::InstallPlugin => return self.open_plugin_install(window, cx),
             Kind::NewWorktree => ("Task name: a new branch dr/<task> in its own folder", String::new()),
             Kind::Quickfix => ("Filter the check errors…", String::new()),
+            Kind::QuickOpen => return self.open_quick_open(window, cx),
         };
         self.open_picker_with(kind, (placeholder, text), None, window, cx);
     }
@@ -155,6 +166,7 @@ impl DroverApp {
                 if let Some(p) = app.picker.as_mut() { p.selected = 0; p.query = text; }
                 if app.picker.as_ref().is_some_and(|p| p.kind == Kind::Find) { app.find_step(true); }
                 if app.picker.as_ref().is_some_and(|p| p.kind == Kind::FileFind) { app.files_find(true, true, window, cx); }
+                if app.picker.as_ref().is_some_and(|p| p.kind == Kind::QuickOpen) { app.quick_fetch(app.picker.as_ref().map(|p| p.query.clone()).unwrap_or_default()); }
                 app.search_scrollback(cx);
                 cx.notify();
             }
@@ -223,6 +235,10 @@ impl DroverApp {
                 }
                 rows
             }
+            Kind::QuickOpen => {
+                let agents = self.quick_agents(p.target.as_deref().unwrap_or(""));
+                crate::quick_open::rows(&agents, &self.nav.quick_files.1, &p.input.read(cx).value()).into_iter().map(|(i, l, d)| (Row::Quick(i), l, d, vec![])).collect()
+            }
             Kind::Quickfix => p.fixes.iter().filter(|f| has(format!("{} {} {}", f.path, f.step, f.text))).map(|f| {
                 let at = f.line.map(|l| format!("{}:{l}", f.path)).unwrap_or_else(|| f.path.clone());
                 (Row::Fix(f.clone()), at, format!("{} · {}", f.step, f.text.chars().take(60).collect::<String>()), vec![])
@@ -289,6 +305,7 @@ impl DroverApp {
             _ => {
                 let rows = self.picker_rows(cx);
                 let at = self.picker.as_ref().map(|p| p.selected).unwrap_or(0);
+                let group = self.picker.as_ref().and_then(|p| p.target.clone()).unwrap_or_default();
                 self.close_picker(cx);
                 match rows.into_iter().nth(at).map(|r| r.0) {
                     Some(Row::Pane(id)) if kind == Kind::Peek => self.open_peek(&id, window, cx),
@@ -302,6 +319,7 @@ impl DroverApp {
                         self.open_picker_with(Kind::Find, ("Find in this terminal (Enter: older match)", q), None, window, cx);
                         self.find_step(true);
                     }
+                    Some(Row::Quick(item)) => self.quick_open_run(item, &group, cx),
                     None => {}
                 }
             }
@@ -327,8 +345,12 @@ impl DroverApp {
         match c {
             Cmd::NewTab => self.new_tab(cx),
             Cmd::CloseTab => if let Some(t) = self.tab.clone() { self.ask_close_tab(&t, cx) },
-            Cmd::NextTab => self.step_tab(1, cx),
-            Cmd::PrevTab => self.step_tab(-1, cx),
+            Cmd::NextTab | Cmd::NextTabAll => self.step_tab(1, cx),
+            Cmd::PrevTab | Cmd::PrevTabAll => self.step_tab(-1, cx),
+            Cmd::NextTabSame => self.step_group_tab(1, true, cx),
+            Cmd::PrevTabSame => self.step_group_tab(-1, true, cx),
+            Cmd::RecentTab => self.recent_tab(cx),
+            Cmd::QuickOpen | Cmd::OpenBrowser => self.open_quick_open(window, cx),
             Cmd::SplitRight => if let Some(p) = pane { self.split(&p, "row") },
             Cmd::SplitDown => if let Some(p) = pane { self.split(&p, "col") },
             Cmd::ClosePane => if let Some(p) = pane { self.ask_close_pane(&p, cx) },
@@ -409,7 +431,7 @@ impl DroverApp {
 
 pub fn overlay(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div> {
     let p = app.picker.as_ref()?;
-    let title = match p.kind { Kind::Jump => "Jump to", Kind::Peek => "Peek at",Kind::Commands => "Commands", Kind::Rename => "Rename agent", Kind::RenameSpace => "Rename space", Kind::RenameTab => "Rename tab", Kind::RenameMachine => "Rename machine", Kind::RenameChat => "Rename chat", Kind::InstallPlugin => "Install a plugin", Kind::NewWorktree => "New worktree", Kind::NewFile => "New file", Kind::TaskWorktree => "New task worktree", Kind::FileFind => "Find in file", Kind::GotoLine => "Go to line", Kind::Find => "Find in terminal", Kind::Quickfix => "Check errors" };
+    let title = match p.kind { Kind::Jump => "Jump to", Kind::Peek => "Peek at",Kind::Commands => "Commands", Kind::Rename => "Rename agent", Kind::RenameSpace => "Rename space", Kind::RenameTab => "Rename tab", Kind::RenameMachine => "Rename machine", Kind::RenameChat => "Rename chat", Kind::InstallPlugin => "Install a plugin", Kind::NewWorktree => "New worktree", Kind::NewFile => "New file", Kind::TaskWorktree => "New task worktree", Kind::FileFind => "Find in file", Kind::GotoLine => "Go to line", Kind::Find => "Find in terminal", Kind::Quickfix => "Check errors", Kind::QuickOpen => "Open in this group" };
     let mut list = div().flex().flex_col().gap(px(1.)).max_h(px(420.)).overflow_hidden();
     // Keep the picked row on screen: 14 rows are drawn, from where the selection needs them.
     let first = p.selected.saturating_sub(13);
@@ -418,7 +440,7 @@ pub fn overlay(app: &DroverApp, cx: &mut Context<DroverApp>) -> Option<Div> {
         let lead = match &row {
             Row::Pane(id) => app.store.pane(id).map(|x| div().flex().items_center().gap(px(6.)).child(kind_icon(&x.kind))
                 .child(state_mark(&x.state, x.exit_code, gpui::SharedString::from(format!("pk-{id}"))))),
-            Row::Cmd(_) | Row::Plugin(_) | Row::Fix(_) | Row::Hit(..) => None,
+            Row::Cmd(_) | Row::Plugin(_) | Row::Fix(_) | Row::Hit(..) | Row::Quick(_) => None,
         };
         list = list.child(div().h(px(32.)).flex_none().flex().items_center().gap(px(10.)).px(px(10.)).rounded(px(7.))
             .when(on, |d| d.bg(theme::selected())).hover(|d| d.bg(theme::hover()))

@@ -3,7 +3,7 @@
 //! code_editor/) and, for a changed file, its diff vs HEAD. While open it polls `files.status` every 3 s and reloads
 //! what changed.
 
-mod content;
+pub mod content;
 pub mod dock;
 pub mod docs;
 pub mod follow_agent;

@@ -15,6 +15,8 @@ use crate::workspace_app::DroverApp;
 pub enum Act {
     RenameSpace(String), CloseSpace(String),
     RenameTab(String), SettleTab(String), CloseTab(String),
+    // Tab groups: split the tab's terminal (inner split), move the tab to a new group, copy its id. The bool: down.
+    SplitTabTerminal(String, bool), MoveTabToSplit(String, bool), CopyTabId(String),
     RenameAgent(String), Peek(String), SplitRight(String), SplitDown(String), Zoom(String), ClosePane(String),
     Copy, Paste, SelectAll, ClearPane,
     // The tab bar's + menu (new_pane_menu.rs): the String of StartAgent is the agent's command.
@@ -27,6 +29,8 @@ pub enum Act {
     FolderMachine(String),
     // The Files view's agent dock picker: the pane to show.
     DockPane(String),
+    // Tab groups: open a diff / file tab (kind, path in the space, diff base, in a new split right).
+    OpenDoc(String, String, String, bool),
 }
 
 /// What a menu line shows on its left: a line icon by name, or an agent kind's badge.
@@ -55,8 +59,14 @@ pub fn space_items(id: &str) -> Vec<Entry> {
     vec![item("Rename space", Act::RenameSpace(id.into())), item("Close space", Act::CloseSpace(id.into()))]
 }
 
-pub fn tab_items(id: &str) -> Vec<Entry> {
-    vec![item("Rename tab", Act::RenameTab(id.into())), item("Put this tab away", Act::SettleTab(id.into())), item("Close tab", Act::CloseTab(id.into()))]
+pub fn tab_items(id: &str, groups: bool) -> Vec<Entry> {
+    let mut items = vec![item("Rename tab", Act::RenameTab(id.into())), item("Put this tab away", Act::SettleTab(id.into())), item("Close tab", Act::CloseTab(id.into()))];
+    if groups {
+        items.extend([Entry::Rule, item("Split terminal right", Act::SplitTabTerminal(id.into(), false)), item("Split terminal down", Act::SplitTabTerminal(id.into(), true)),
+                      item("Move to new split right", Act::MoveTabToSplit(id.into(), false)), item("Move to new split down", Act::MoveTabToSplit(id.into(), true)),
+                      item("Copy tab id", Act::CopyTabId(id.into()))]);
+    }
+    items
 }
 
 /// The agent / terminal menu; `with_text` adds Copy, Paste, Select all, Clear (a menu on the terminal itself).
@@ -110,6 +120,9 @@ impl DroverApp {
             Act::RenameTab(id) => self.open_rename_tab(Some(id), window, cx),
             Act::SettleTab(id) => { self.select_tab(id, cx); self.settle_current_tab(cx); }
             Act::CloseTab(id) => self.ask_close_tab(&id, cx),
+            Act::SplitTabTerminal(id, down) => self.split_tab_terminal(&id, if down { "col" } else { "row" }),
+            Act::MoveTabToSplit(id, down) => self.move_tab_to_split(&id, if down { "down" } else { "right" }),
+            Act::CopyTabId(id) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(id)),
             Act::RenameAgent(id) => { self.show_pane(&id); self.open_picker(Kind::Rename, window, cx); }
             Act::Peek(id) => self.open_peek(&id, window, cx),
             Act::SplitRight(id) => self.split(&id, "row"),
@@ -134,6 +147,7 @@ impl DroverApp {
             Act::NewWorktree => self.open_picker(Kind::NewWorktree, window, cx),
             Act::OpenWorktrees => self.open_worktrees(),
             Act::DockPane(id) => self.dock_pick(id, window, cx),
+            Act::OpenDoc(kind, path, base, split) => self.open_doc(&kind, &path, &base, split),
         }
         cx.notify();
     }
