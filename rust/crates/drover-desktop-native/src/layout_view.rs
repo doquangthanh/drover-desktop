@@ -15,6 +15,9 @@ use crate::widgets::{icon, kind_icon, short_path, state_mark};
 use crate::workspace_app::DroverApp;
 
 pub fn tab_body(app: &DroverApp, cx: &mut Context<DroverApp>) -> Div {
+    if app.groups_on() {
+        return crate::group_view::body(app, cx);
+    }
     let body = div().flex().flex_1().min_h_0().min_w_0().p(px(8.));
     match app.tab.clone().and_then(|t| app.store.tab_view(&t).map(|n| (t, n))) {
         Some((tab, node)) => body.child(node_view(app, &node, &tab, String::new(), cx)),
@@ -37,7 +40,7 @@ fn welcome(cx: &mut Context<DroverApp>) -> gpui::Div {
 }
 
 /// A split draws its two sides around a gutter: drag it to resize, double-click to even it out (drag.rs).
-fn node_view(app: &DroverApp, node: &Node, tab: &str, path: String, cx: &mut Context<DroverApp>) -> AnyElement {
+pub(crate) fn node_view(app: &DroverApp, node: &Node, tab: &str, path: String, cx: &mut Context<DroverApp>) -> AnyElement {
     match node {
         Node::Pane { pane } => match app.stopped.iter().find(|s| &s.id == pane).filter(|_| app.store.pane(pane).is_none()) {
             Some(s) => crate::stopped::card(s, cx).into_any_element(),
@@ -45,28 +48,36 @@ fn node_view(app: &DroverApp, node: &Node, tab: &str, path: String, cx: &mut Con
         },
         Node::Split { split, ratio, a, b } => {
             let row = matches!(split, Dir::Row);
-            let ratio = app.shown_ratio(tab, &path, *ratio).clamp(0.05, 0.95) as f32;
-            let first = div().flex().min_w_0().min_h_0().flex_basis(relative(ratio)).flex_shrink_0()
-                .child(node_view(app, a, tab, format!("{path}a"), cx));
-            let second = div().flex().flex_1().min_w_0().min_h_0().child(node_view(app, b, tab, format!("{path}b"), cx));
-            let (key, bounds) = (format!("{tab}|{path}"), app.split_bounds.clone());
+            let shown = app.shown_ratio(tab, &path, *ratio).clamp(0.05, 0.95) as f32;
             let (t, p, dir) = (tab.to_string(), path.clone(), *split);
-            let gutter = div().flex_shrink_0().when(row, |d| d.w(px(8.)).cursor_col_resize()).when(!row, |d| d.h(px(8.)).cursor_row_resize())
-                .hover(|d| d.bg(theme::hover()))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
-                    if ev.click_count >= 2 {
-                        app.save_ratio(&t, &p, 0.5);
-                        cx.stop_propagation();
-                    } else {
-                        app.start_drag(crate::drag::Drag::Split { tab: t.clone(), path: p.clone(), dir, ratio: ratio as f64 }, cx);
-                    }
-                }));
-            div().relative().flex().flex_1().min_w_0().min_h_0().when(row, |d| d.flex_row()).when(!row, |d| d.flex_col())
-                .child(canvas(|_, _, _| {}, move |b: Bounds<Pixels>, _, _, _| { bounds.lock().unwrap().insert(key.clone(), b); })
-                    .absolute().top_0().left_0().size_full())
-                .child(first).child(gutter).child(second).into_any_element()
+            let gutter = gutter(row).on_mouse_down(MouseButton::Left, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
+                if ev.click_count >= 2 {
+                    app.save_ratio(&t, &p, 0.5);
+                    cx.stop_propagation();
+                } else {
+                    app.start_drag(crate::drag::Drag::Split { scope: crate::drag::Scope::Inner(t.clone()), path: p.clone(), dir, ratio: shown as f64 }, cx);
+                }
+            }));
+            split_frame(row, crate::drag::bounds_key(tab, &path), app.split_bounds.clone(), shown,
+                node_view(app, a, tab, format!("{path}a"), cx), gutter, node_view(app, b, tab, format!("{path}b"), cx))
         }
     }
+}
+
+/// The 8 px strip between two sides of a split; the caller adds the mouse handler (drag.rs).
+pub fn gutter(row: bool) -> Div {
+    div().flex_shrink_0().when(row, |d| d.w(px(8.)).cursor_col_resize()).when(!row, |d| d.h(px(8.)).cursor_row_resize())
+        .hover(|d| d.bg(theme::hover()))
+}
+
+/// Two sides around a gutter; the frame reports where it was painted under `key` (drag.rs `bounds_key`).
+pub fn split_frame(row: bool, key: String, bounds: crate::drag::SplitBounds, ratio: f32, a: AnyElement, gutter: Div, b: AnyElement) -> AnyElement {
+    let first = div().flex().min_w_0().min_h_0().flex_basis(relative(ratio)).flex_shrink_0().child(a);
+    let second = div().flex().flex_1().min_w_0().min_h_0().child(b);
+    div().relative().flex().flex_1().min_w_0().min_h_0().when(row, |d| d.flex_row()).when(!row, |d| d.flex_col())
+        .child(canvas(|_, _, _| {}, move |b: Bounds<Pixels>, _, _, _| { bounds.lock().unwrap().insert(key.clone(), b); })
+            .absolute().top_0().left_0().size_full())
+        .child(first).child(gutter).child(second).into_any_element()
 }
 
 /// `bare`: only the terminal (the Files view's agent dock has its own header).

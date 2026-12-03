@@ -20,7 +20,7 @@ use crate::picker::Cmd;
 use crate::toasts::{Target, Tone};
 use crate::workspace_app::DroverApp;
 
-pub const IDS: [(&str, Cmd); 47] = [
+pub const IDS: [(&str, Cmd); 53] = [
     ("commands", Cmd::Palette), ("jump", Cmd::Jump), ("peek", Cmd::Peek), ("find", Cmd::Find), ("rename", Cmd::Rename), ("rename_space", Cmd::RenameSpace),
     ("rename_tab", Cmd::RenameTab), ("copy_mode", Cmd::CopyMode), ("clear_pane", Cmd::ClearPane), ("select_all", Cmd::SelectAll),
     ("new_tab", Cmd::NewTab), ("close_tab", Cmd::CloseTab), ("next_tab", Cmd::NextTab), ("previous_tab", Cmd::PrevTab),
@@ -32,6 +32,8 @@ pub const IDS: [(&str, Cmd); 47] = [
     ("interface_smaller", Cmd::AppZoomOut), ("interface_normal", Cmd::AppZoomReset), ("whats_new", Cmd::WhatsNew),
     ("feedback", Cmd::Feedback), ("reload_config", Cmd::ReloadConfig), ("wide_editor", Cmd::WideEditor), ("send_selection", Cmd::SendSelection),
     ("quickfix", Cmd::Quickfix), ("broadcast", Cmd::Broadcast), ("open_folder", Cmd::OpenFolder), ("chats", Cmd::Chats), ("new_chat", Cmd::NewChat), ("new_agent", Cmd::NewAgent),
+    ("next_tab_all", Cmd::NextTabAll), ("previous_tab_all", Cmd::PrevTabAll), ("next_tab_same_kind", Cmd::NextTabSame),
+    ("previous_tab_same_kind", Cmd::PrevTabSame), ("recent_tab", Cmd::RecentTab), ("quick_open", Cmd::QuickOpen),
 ];
 
 /// What a chord does: a built-in command, or a plugin action ("plugin.id.action").
@@ -159,6 +161,25 @@ mod tests {
         assert_eq!(map.map.get("ctrl+shift+y"), Some(&Binding::Cmd(Cmd::CopyMode)));
         assert_eq!(map.map.get("ctrl+alt+n"), Some(&Binding::Plugin("example.notes.save".into())));
         assert_eq!(problems.len(), 2);
+    }
+
+    #[test]
+    fn tab_group_commands_can_be_bound_and_are_listed() {
+        let (map, problems) = parse("[desktop_keys]\nrecent_tab = \"alt+tab\"\nnext_tab_same_kind = [\"f9\", \"ctrl+alt+j\"]\nquick_open = \"ctrl+o\"\nnext_tab = \"ctrl+j\"\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(map.map.get("alt+tab"), Some(&Binding::Cmd(Cmd::RecentTab)));
+        assert_eq!(map.map.get("ctrl+alt+j"), Some(&Binding::Cmd(Cmd::NextTabSame)));
+        assert_eq!(map.map.get("ctrl+o"), Some(&Binding::Cmd(Cmd::QuickOpen)));
+        assert_eq!(map.map.get("ctrl+j"), Some(&Binding::Cmd(Cmd::NextTab)));
+        // The shortcut sheet shows them under their id.
+        assert!(map.entries().contains(&("alt+tab".to_string(), "recent tab".to_string())));
+    }
+
+    #[test]
+    fn every_command_has_one_id() {
+        for (i, (id, cmd)) in IDS.iter().enumerate() {
+            assert!(IDS.iter().skip(i + 1).all(|(other, c)| other != id && c != cmd), "{id} twice");
+        }
     }
 
     #[test]

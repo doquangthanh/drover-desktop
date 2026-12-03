@@ -6,6 +6,7 @@
 //! agent_row = "icon name age state"
 //! window_title = "{agent} · {space} — Drover"     # {space} {tab} {agent} {state}
 //! scroll_lines = 3                              # lines per mouse wheel notch (default 3)
+//! tab_groups = false                            # true: Orca-style tab groups and splits per space (preview)
 //! ```
 //!
 //! What is left out is not shown. Saving keys.toml, or the "Reload config" command, applies it.
@@ -23,12 +24,14 @@ pub struct UiConfig {
     pub window_title: String,
     /// Lines one notch of the mouse wheel scrolls (fast turning goes further).
     pub scroll_lines: f32,
+    /// Orca-style tab groups (group_view.rs). Off by default: the UI is then exactly the one without groups.
+    pub tab_groups: bool,
 }
 
 impl Default for UiConfig {
     fn default() -> Self {
         use {AgentCol as A, SpaceCol as S};
-        Self { space_row: vec![S::Avatar, S::Name, S::Branch, S::Dirty, S::State], agent_row: vec![A::Icon, A::Name, A::Age, A::State], window_title: "Drover".into(), scroll_lines: 3.0 }
+        Self { space_row: vec![S::Avatar, S::Name, S::Branch, S::Dirty, S::State], agent_row: vec![A::Icon, A::Name, A::Age, A::State], window_title: "Drover".into(), scroll_lines: 3.0, tab_groups: false }
     }
 }
 
@@ -63,8 +66,12 @@ pub fn parse(text: &str) -> (UiConfig, Vec<String>) {
                 Ok(n) if (0.5..=50.0).contains(&n) => ui.scroll_lines = n,
                 _ => problems.push("keys.toml: scroll_lines is a number from 0.5 to 50".into()),
             },
+            "tab_groups" => match raw.as_str() {
+                "true" | "false" => ui.tab_groups = raw == "true",
+                _ => problems.push("keys.toml: tab_groups is true or false".into()),
+            },
             "window_title" if !value.trim().is_empty() => ui.window_title = value.to_string(),
-            other => problems.push(format!("keys.toml: [desktop_ui] has no \"{other}\" (use space_row, agent_row, window_title, scroll_lines)")),
+            other => problems.push(format!("keys.toml: [desktop_ui] has no \"{other}\" (use space_row, agent_row, window_title, scroll_lines, tab_groups)")),
         }
     }
     (ui, problems)
@@ -116,5 +123,21 @@ mod bare_tests {
         assert_eq!(parse("scroll_lines = 2\n[desktop_keys]\nnew_tab = \"f5\"\n").0.scroll_lines, 2.0);
         // ...but not lines that belong to another table.
         assert_eq!(parse("[keys]\nscroll_lines = 9\n").0.scroll_lines, 3.0);
+    }
+}
+
+#[cfg(test)]
+mod tab_groups_tests {
+    use super::*;
+
+    #[test]
+    fn tab_groups_is_off_unless_asked_for() {
+        assert!(!parse("").0.tab_groups);
+        assert!(parse("[desktop_ui]\ntab_groups = true\n").0.tab_groups);
+        assert!(!parse("[desktop_ui]\ntab_groups = false\n").0.tab_groups);
+        let (ui, problems) = parse("[desktop_ui]\ntab_groups = yes\n");
+        assert!(!ui.tab_groups);
+        assert_eq!(problems.len(), 1);
+        assert!(!parse("[keys]\ntab_groups = true\n").0.tab_groups);
     }
 }

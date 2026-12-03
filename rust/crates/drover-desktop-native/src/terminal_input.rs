@@ -39,6 +39,10 @@ impl DroverApp {
             cx.stop_propagation();
             return;
         }
+        if ev.keystroke.key == "escape" && self.cancel_tab_drag(cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.peek.is_some() {
             self.peek_key(&ev.keystroke.key, window, cx);
             cx.stop_propagation();

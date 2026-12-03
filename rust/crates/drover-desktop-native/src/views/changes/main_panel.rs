@@ -90,7 +90,7 @@ pub fn panel(app: &DroverApp, current: Option<&Worktree>, base: &str, file: Opti
             for f in list {
                 let (name, dir) = changes::split_path(&f.path);
                 let status = f.status.clone().unwrap_or("M".into());
-                let id = f.path.clone();
+                let (id, menu_file) = (f.path.clone(), f.path.clone());
                 files = files.child(ui::row(file == Some(f.path.as_str())).h(px(28.)).px(px(10.)).rounded(px(6.)).text_size(px(12.5))
                     .child(div().w(px(12.)).flex_none().font_family(app.code_family.clone()).text_color(rgb(status_color(&status))).child(status))
                     .child(div().flex_1().min_w_0().flex().gap(px(5.)).overflow_hidden()
@@ -101,6 +101,10 @@ pub fn panel(app: &DroverApp, current: Option<&Worktree>, base: &str, file: Opti
                     .on_mouse_down(MouseButton::Left, cx.listener(move |app, _, _, cx| {
                         app.changes.picked_file = Some(id.clone());
                         cx.notify();
+                    }))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
+                        let (wt, base, _) = super::shown(app, cx);
+                        app.doc_row_menu("diff", &menu_file, &wt.unwrap_or_default(), &base, ev, cx);
                     })));
             }
         }

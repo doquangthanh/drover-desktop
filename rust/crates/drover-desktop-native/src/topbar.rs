@@ -15,39 +15,50 @@ fn pb(view: View, on: bool) -> Div {
         .child(view.title())
 }
 
+/// One tab of the top strip, or of a group's bar (group_bar.rs): kind badge of its lead pane, name, state, close.
+/// `on`: the shown one. Click selects, double click renames, right click opens the tab menu.
+pub fn tab_chip(app: &DroverApp, t: &drover_proto::wire::Tab, on: bool, cx: &mut Context<DroverApp>) -> Div {
+    let (id, close_id, menu_id) = (t.id.clone(), t.id.clone(), t.id.clone());
+    // The tab shows its most urgent agent, else its first pane.
+    let lead = app.store.panes.iter().filter(|p| p.tab_id == t.id)
+        .max_by_key(|p| (p.kind != "shell", drover_proto::store::urgency(&p.state)));
+    let (kind, state, exit) = lead.map(|p| (p.kind.clone(), p.state.clone(), p.exit_code)).unwrap_or_default();
+    chip_frame(on)
+        .child(kind_icon(&kind))
+        .child(t.name.clone())
+        .child(state_mark(&state, exit, gpui::SharedString::from(format!("tab-{}", t.id))))
+        .when(on, |d| d.child(div().rounded(px(4.)).hover(|d| d.bg(theme::hover())).child(icon("close", 12., dim()))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |app, _, _, cx| { cx.stop_propagation(); app.ask_close_tab(&close_id, cx); }))))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |app, ev: &gpui::MouseDownEvent, window, cx| {
+            if ev.click_count >= 2 { app.open_rename_tab(Some(id.clone()), window, cx); } else { app.select_tab(id.clone(), cx); }
+        }))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
+            app.open_menu(ev.position, crate::context_menu::tab_items(&menu_id, app.groups_on()), cx);
+        }))
+}
+
+/// The look shared by every tab chip.
+pub fn chip_frame(on: bool) -> Div {
+    div().h(px(29.)).flex_none().flex().items_center().gap(px(7.)).px(px(10.)).rounded(px(7.)).border_1()
+        .text_size(px(12.8)).text_color(rgb(if on { fg() } else { muted() }))
+        .when(on, |d| d.bg(rgb(raised())).border_color(theme::border()))
+        .when(!on, |d| d.border_color(gpui::transparent_black()).hover(|d| d.bg(theme::hover())))
+}
+
 pub fn tab_bar(app: &DroverApp, maximized: bool, cx: &mut Context<DroverApp>) -> Div {
     let mut bar = div().h(px(crate::theme_data::layout::TOPBAR_HEIGHT)).flex_none().flex().items_center().gap(px(3.)).pl(px(10.)).pr(px(8.))
         .bg(rgb(chrome())).border_b_1().border_color(theme::border()).font_family(UI_FONT);
     if let Some(space) = app.space.as_deref() {
-        for t in app.store.tabs_of(space).filter(|t| !app.settled.contains(&t.id)) {
+        // Tab groups (group_bar.rs) carry their own tab bars: the strip and its "+" go.
+        let groups = app.groups_on();
+        for t in app.store.tabs_of(space).filter(|t| !groups && !app.settled.contains(&t.id)) {
             let on = app.view == View::Terminals && app.tab.as_deref() == Some(t.id.as_str());
-            let (id, close_id, menu_id) = (t.id.clone(), t.id.clone(), t.id.clone());
-            // The tab shows its most urgent agent, else its first pane.
-            let lead = app.store.panes.iter().filter(|p| p.tab_id == t.id)
-                .max_by_key(|p| (p.kind != "shell", drover_proto::store::urgency(&p.state)));
-            let (kind, state, exit) = lead.map(|p| (p.kind.clone(), p.state.clone(), p.exit_code)).unwrap_or_default();
-            bar = bar.child(
-                div().h(px(29.)).flex_none().flex().items_center().gap(px(7.)).px(px(10.)).rounded(px(7.)).border_1()
-                    .text_size(px(12.8)).text_color(rgb(if on { fg() } else { muted() }))
-                    .when(on, |d| d.bg(rgb(raised())).border_color(theme::border()))
-                    .when(!on, |d| d.border_color(gpui::transparent_black()).hover(|d| d.bg(theme::hover())))
-                    .child(kind_icon(&kind))
-                    .child(t.name.clone())
-                    .child(state_mark(&state, exit, gpui::SharedString::from(format!("tab-{}", t.id))))
-                    .when(on, |d| d.child(div().rounded(px(4.)).hover(|d| d.bg(theme::hover())).child(icon("close", 12., dim()))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |app, _, _, cx| { cx.stop_propagation(); app.ask_close_tab(&close_id, cx); }))))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |app, ev: &gpui::MouseDownEvent, window, cx| {
-                        if ev.click_count >= 2 { app.open_rename_tab(Some(id.clone()), window, cx); } else { app.select_tab(id.clone(), cx); }
-                    }))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |app, ev: &gpui::MouseDownEvent, _, cx| {
-                        app.open_menu(ev.position, crate::context_menu::tab_items(&menu_id), cx);
-                    })),
-            );
+            bar = bar.child(tab_chip(app, t, on, cx));
         }
         let away = app.store.tabs_of(space).filter(|t| app.settled.contains(&t.id)).count();
-        bar = bar.child(div().size(px(26.)).flex().items_center().justify_center().rounded(px(6.))
+        bar = bar.when(!groups, |d| d.child(div().size(px(26.)).flex().items_center().justify_center().rounded(px(6.))
             .hover(|d| d.bg(theme::hover())).child(icon("plus", 14., dim()))
-            .on_mouse_down(MouseButton::Left, cx.listener(|app, ev: &gpui::MouseDownEvent, _, _| app.open_new_menu(ev.position))))
+            .on_mouse_down(MouseButton::Left, cx.listener(|app, ev: &gpui::MouseDownEvent, _, _| app.open_new_menu(ev.position)))))
             .when(away > 0, |d| d.child(div().h(px(22.)).px(px(8.)).rounded(px(6.)).flex().items_center().text_size(px(11.5)).text_color(rgb(dim()))
                 .hover(|d| d.bg(theme::hover()).text_color(rgb(fg()))).child(format!("{away} put away"))
                 .on_mouse_down(MouseButton::Left, cx.listener(|app, _, _, cx| app.unsettle_all(cx)))));
