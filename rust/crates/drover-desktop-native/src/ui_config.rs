@@ -6,7 +6,7 @@
 //! agent_row = "icon name age state"
 //! window_title = "{agent} · {space} — Drover"     # {space} {tab} {agent} {state}
 //! scroll_lines = 3                              # lines per mouse wheel notch (default 3)
-//! tab_groups = false                            # true: Orca-style tab groups and splits per space (preview)
+//! tab_groups = true                             # false: the old single tab strip; default true: Orca-style tab groups and splits per space
 //! ```
 //!
 //! What is left out is not shown. Saving keys.toml, or the "Reload config" command, applies it.
@@ -31,7 +31,7 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         use {AgentCol as A, SpaceCol as S};
-        Self { space_row: vec![S::Avatar, S::Name, S::Branch, S::Dirty, S::State], agent_row: vec![A::Icon, A::Name, A::Age, A::State], window_title: "Drover".into(), scroll_lines: 3.0, tab_groups: false }
+        Self { space_row: vec![S::Avatar, S::Name, S::Branch, S::Dirty, S::State], agent_row: vec![A::Icon, A::Name, A::Age, A::State], window_title: "Drover".into(), scroll_lines: 3.0, tab_groups: true }
     }
 }
 
@@ -131,13 +131,13 @@ mod tab_groups_tests {
     use super::*;
 
     #[test]
-    fn tab_groups_is_off_unless_asked_for() {
-        assert!(!parse("").0.tab_groups);
+    fn tab_groups_is_on_unless_turned_off() {
+        assert!(parse("").0.tab_groups);
         assert!(parse("[desktop_ui]\ntab_groups = true\n").0.tab_groups);
         assert!(!parse("[desktop_ui]\ntab_groups = false\n").0.tab_groups);
         let (ui, problems) = parse("[desktop_ui]\ntab_groups = yes\n");
-        assert!(!ui.tab_groups);
+        assert!(ui.tab_groups);
         assert_eq!(problems.len(), 1);
-        assert!(!parse("[keys]\ntab_groups = true\n").0.tab_groups);
+        assert!(parse("[keys]\ntab_groups = false\n").0.tab_groups);
     }
 }
