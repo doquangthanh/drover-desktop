@@ -1,0 +1,24 @@
+{
+  "name": "drover-electron",
+  "productName": "Drover",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Drover desktop window: the daemon's React UI in Electron",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "pack": "node build.mjs && electron-builder --dir --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}

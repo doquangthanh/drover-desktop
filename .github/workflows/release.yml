@@ -1,6 +1,6 @@
 name: release
 
-# A tag like v0.2.0 (after drover-core has the same tag) publishes drover-native-<os>-<arch>[.exe] and its .sha256.
+# A tag like v0.2.0 (after drover-core has the same tag) publishes drover-electron-<os>-<arch> and its .sha256.
 # drover-core's assemble-bundle.yml puts it in the bundle next to dr.
 on:
   push: { tags: ["v*"] }
@@ -9,44 +9,36 @@ on:
 permissions: { contents: write }
 
 jobs:
-  native:
+  # The Electron window, unpacked (release/<os>-unpacked/) and archived as drover-electron-<os>-<arch>; the bundle
+  # puts it at drover/_internal/electron/.
+  electron:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-22.04, bin: drover-native, asset: drover-native-linux-x64 }
-          - { runner: ubuntu-24.04-arm, bin: drover-native, asset: drover-native-linux-arm64 }
-          - { runner: windows-2022, bin: drover-native.exe, asset: drover-native-windows-x64.exe }
+          - { runner: ubuntu-22.04, dir: linux-unpacked, asset: drover-electron-linux-x64.tar.gz }
+          - { runner: ubuntu-24.04-arm, dir: linux-arm64-unpacked, asset: drover-electron-linux-arm64.tar.gz }
+          - { runner: windows-2022, dir: win-unpacked, asset: drover-electron-windows-x64.zip }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - name: "Same protocol as the bundle: drover-core must be at this tag"
-        shell: bash
-        run: grep -q "tag = \"${GITHUB_REF_NAME}\"" rust/crates/drover-desktop-native/Cargo.toml || { echo "set the drover-core tag in rust/crates/drover-desktop-native/Cargo.toml to ${GITHUB_REF_NAME}" >&2; exit 1; }
-        if: startsWith(github.ref, 'refs/tags/v')
-      - name: System libraries for GPUI
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig1-dev libfreetype-dev libvulkan-dev
-      - name: Rust toolchain
-        shell: bash
-        run: rustup show active-toolchain || rustup toolchain install
-        working-directory: rust
-      - run: cargo build --release --locked -p drover-desktop-native
-        working-directory: rust
-        env:
-          # Windows: link the C runtime in. drover-native.exe sits at the bundle root, which can't see
-          # _internal\VCRUNTIME140.dll, so on a PC without the VC++ Redistributable it would not start.
-          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
-      - name: "Windows: no VCRUNTIME140.dll import"
-        if: runner.os == 'Windows'
-        shell: bash
-        run: "! grep -qai 'vcruntime140' rust/target/release/${{ matrix.bin }} || { echo 'drover-native.exe still needs VCRUNTIME140.dll' >&2; exit 1; }"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: electron/package-lock.json }
+      - run: npm ci
+        working-directory: electron
+      - run: npm test
+        working-directory: electron
+      - run: npm run pack
+        working-directory: electron
       - name: Package
         shell: bash
         run: |
-          cp "rust/target/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+          d="electron/release/${{ matrix.dir }}"
+          [ -d "$d" ] || d="$(ls -d electron/release/*-unpacked | head -1)"
+          case "${{ matrix.asset }}" in
+            *.zip) (cd "$d" && 7z a -tzip "$GITHUB_WORKSPACE/${{ matrix.asset }}" . > /dev/null) ;;
+            *) tar -czf "${{ matrix.asset }}" -C "$d" . ;;
+          esac
           sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')

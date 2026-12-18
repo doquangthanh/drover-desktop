@@ -1,0 +1,19 @@
+# Unpacked app only (`--dir`): the release job archives `release/<os>-unpacked/` as drover-electron-<os>-<arch>,
+# and drover-core's assemble-bundle.sh puts it in the bundle at drover/_internal/electron/. Updates come with the
+# bundle (the daemon's self-update), so there is no installer and no electron-updater.
+appId: io.github.doquangthanh.drover
+productName: Drover
+executableName: drover-electron
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+  - assets/**
+asar: true
+electronLanguages: [en-US]
+linux:
+  target: dir
+  category: Development
+win:
+  target: dir
